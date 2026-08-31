@@ -22,7 +22,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
@@ -55,6 +55,10 @@ TEES = [t.strip() for t in os.environ.get(
 
 # Cuántas veces reintenta la ronda completa si le ganan la salida.
 MAX_INTENTOS = int(os.environ.get("MAX_INTENTOS", "3"))
+
+# Segundos antes de la hora objetivo en los que se recarga el calendario,
+# para llegar al instante exacto con los datos ya frescos en pantalla.
+SEG_PRECARGA = int(os.environ.get("SEG_PRECARGA", "6"))
 
 DIAS_SEMANA = ["lunes", "martes", "miércoles", "jueves",
                "viernes", "sábado", "domingo"]
@@ -93,13 +97,16 @@ def avisar(texto):
             time.sleep(3)
 
 
-def esperar_hasta(hhmmss):
-    """Duerme hasta la hora exacta de Madrid, ni un segundo antes.
-    Devuelve False si no le toca ejecutarse."""
+def momento(hhmmss, adelanto=0):
+    """Devuelve el datetime de hoy a esa hora de Madrid, menos `adelanto` s."""
     h, m, s = map(int, hhmmss.split(":"))
-    objetivo = datetime.now(TZ).replace(
-        hour=h, minute=m, second=s, microsecond=0)
-    faltan = (objetivo - datetime.now(TZ)).total_seconds()
+    return (datetime.now(TZ).replace(hour=h, minute=m, second=s, microsecond=0)
+            - timedelta(seconds=adelanto))
+
+
+def es_mi_turno(hhmmss):
+    """Comprueba si a este lanzamiento le toca actuar."""
+    faltan = (momento(hhmmss) - datetime.now(TZ)).total_seconds()
 
     if faltan < -120:
         log(f"La hora objetivo pasó hace {-faltan:.0f}s. Salgo sin reservar.")
@@ -108,12 +115,17 @@ def esperar_hasta(hhmmss):
         log(f"Faltan {faltan/60:.0f} min, más del tope. No es mi turno.")
         return False
 
-    log(f"Esperando {faltan:.0f}s hasta las {hhmmss} (Madrid)...")
+    log(f"Faltan {faltan:.0f}s para las {hhmmss}. Es mi turno.")
+    return True
+
+
+def dormir_hasta(objetivo, etiqueta=""):
+    """Duerme hasta el instante exacto. Ni un microsegundo antes."""
     while True:
         faltan = (objetivo - datetime.now(TZ)).total_seconds()
         if faltan <= 0:
-            log(f"Disparo a las {datetime.now(TZ):%H:%M:%S.%f}"[:-3])
-            return True
+            log(f"{etiqueta}{datetime.now(TZ):%H:%M:%S.%f}"[:-3])
+            return
         time.sleep(faltan - 2 if faltan > 5 else 0.02)
 
 
@@ -140,19 +152,36 @@ def login(page):
     raise RuntimeError("No se pudo entrar tras 3 intentos")
 
 
-def abrir_calendario(page):
-    """Desde la portada, entra en GOLF y selecciona el último día.
-    Devuelve (fecha, texto_del_dia)."""
+def ir_a_golf(page):
+    """Desde la portada, entra en la pantalla de calendario de golf."""
     page.wait_for_selector("a.sports-item[data-deporte='Golf']")
     page.click("a.sports-item[data-deporte='Golf']")
     page.wait_for_selector("div.days-container button.day-button")
 
+
+def elegir_ultimo_dia(page):
+    """Selecciona el último día del scroller. Devuelve (fecha, texto)."""
     ultimo = page.locator("div.days-container button.day-button").last
     fecha = ultimo.get_attribute("data-day")
     texto = ultimo.inner_text().replace("\n", " ")
     ultimo.click()
-    page.wait_for_timeout(1200)   # el LWC repinta los slots
+    # Espera a que repinte los slots, sin pausa fija.
+    page.wait_for_selector("div.slots-container button[data-slot]",
+                           timeout=15000)
     return fecha, texto
+
+
+def volver_al_calendario(page):
+    """Regresa a la pantalla de slots tras un intento fallido."""
+    try:
+        page.go_back(wait_until="domcontentloaded", timeout=10000)
+        page.wait_for_selector("div.days-container button.day-button",
+                               timeout=10000)
+    except PWTimeout:
+        page.goto("https://reservas.rcpineda.com/reservas/s/",
+                  wait_until="domcontentloaded")
+        ir_a_golf(page)
+    elegir_ultimo_dia(page)
 
 
 def intentar_slot(page, tee, hora):
@@ -174,9 +203,10 @@ def intentar_slot(page, tee, hora):
     # no llega. En ese caso volvemos y seguimos con la siguiente opción.
     try:
         page.wait_for_selector("c-detalles-reserva select.picklist-selector",
-                               timeout=10000)
+                               timeout=15000)
     except PWTimeout:
-        log("No abrió los detalles: se la han llevado. Sigo.")
+        log("No abrió los detalles: se la han llevado. Vuelvo atrás.")
+        volver_al_calendario(page)
         return False
 
     # A partir de aquí corre el contador de 5 minutos. Sin pausas.
@@ -184,12 +214,14 @@ def intentar_slot(page, tee, hora):
         has=page.locator("option[value='4']")).first.select_option("4")
 
     for i in (1, 2, 3):
-        check = page.locator(
-            f"lightning-input[data-id='Jugador adicional {i}'] "
-            f"input[type='checkbox']")
-        check.wait_for(state="attached", timeout=8000)
-        if not check.is_checked():
-            check.check()
+        host = page.locator(f"lightning-input[data-id='Jugador adicional {i}']")
+        casilla = host.locator("input[type='checkbox']")
+        casilla.wait_for(state="attached", timeout=8000)
+        if not casilla.is_checked():
+            # El input va oculto bajo un span decorativo: se pulsa la etiqueta.
+            host.locator("label.slds-checkbox__label").click(timeout=8000)
+            if not casilla.is_checked():
+                casilla.check(force=True, timeout=5000)
 
     page.locator("select.picklist-selector").filter(
         has=page.locator("option[value='Pago en Instalaciones deportivas']")
@@ -216,8 +248,24 @@ def main():
         page = nav.new_page(viewport={"width": 1440, "height": 900})
         page.set_default_timeout(25000)
 
+        # ---- FASE 1: preparación, ANTES de la hora objetivo ----
+        # Login y navegación se hacen ya, para no gastar segundos después.
         login(page)
-        fecha, texto_dia = abrir_calendario(page)
+        ir_a_golf(page)
+        log("Calendario abierto y sesión lista")
+
+        if HORA_OBJETIVO:
+            # Recargamos justo antes de la hora para que el día nuevo,
+            # que el club publica a las 22:30:00, ya esté en pantalla.
+            dormir_hasta(momento(HORA_OBJETIVO, SEG_PRECARGA),
+                         f"Recargando a las ")
+            page.reload(wait_until="domcontentloaded")
+            ir_a_golf(page)
+            log("Datos frescos. Listo para disparar.")
+            dormir_hasta(momento(HORA_OBJETIVO), "DISPARO a las ")
+
+        # ---- FASE 2: a partir de aquí cada décima cuenta ----
+        fecha, texto_dia = elegir_ultimo_dia(page)
         log(f"Último día disponible: {texto_dia} ({fecha})")
 
         dia_esperado = DIAS_SEMANA[datetime.now(TZ).weekday()]
@@ -236,7 +284,8 @@ def main():
                     if intentar_slot(page, tee, hora):
                         estado = "Prueba OK" if MODO_PRUEBA else "Reserva hecha"
                         icono = "🧪" if MODO_PRUEBA else "⛳"
-                        log(f"{estado}: {fecha} {hora} — {tee}")
+                        log(f"{estado}: {fecha} {hora} — {tee} "
+                            f"({datetime.now(TZ):%H:%M:%S})")
                         avisar(f"{icono} {estado}: {fecha} a las {hora}. "
                                f"{tee}. 4 jugadores, pago en instalaciones.")
                         nav.close()
@@ -244,9 +293,9 @@ def main():
 
             if intento < MAX_INTENTOS:
                 log(f"Ronda {intento} sin suerte, recargo y reintento")
-                page.goto("https://reservas.rcpineda.com/reservas/s/",
-                          wait_until="domcontentloaded")
-                fecha, texto_dia = abrir_calendario(page)
+                page.reload(wait_until="domcontentloaded")
+                ir_a_golf(page)
+                fecha, texto_dia = elegir_ultimo_dia(page)
 
         log("Sin reserva: todas las opciones ocupadas")
         avisar(f"❌ Golf {fecha}: sin reserva. Ocupadas "
@@ -260,7 +309,7 @@ if __name__ == "__main__":
         log(f"Reloj — Madrid: {datetime.now(TZ):%Y-%m-%d %H:%M:%S} | "
             f"UTC: {datetime.now(ZoneInfo('UTC')):%H:%M:%S} | "
             f"desfase: {datetime.now(TZ).utcoffset()}")
-        if HORA_OBJETIVO and not esperar_hasta(HORA_OBJETIVO):
+        if HORA_OBJETIVO and not es_mi_turno(HORA_OBJETIVO):
             sys.exit(0)
         main()
     except SystemExit:
