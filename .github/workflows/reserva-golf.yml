@@ -37,7 +37,7 @@ jobs:
           RCP_PASS: ${{ secrets.RCP_PASS }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
-          HORA_OBJETIVO: '22:30:30'
+          # HORA_OBJETIVO: '22:30:30'
           HORAS: '09:40,09:20,09:00,10:00'
           TEES: 'Tee 01 (Jugador 1)'
           MAX_INTENTOS: '3'
