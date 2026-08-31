@@ -2,14 +2,7 @@ name: Reserva golf Pineda
 
 on:
   schedule:
-    # GitHub trabaja en UTC. Dos disparos por dia para cubrir el cambio de
-    # hora del 25 de octubre:
-    #   19:30 UTC = 21:30 Madrid en horario de verano
-    #   20:30 UTC = 21:30 Madrid en horario de invierno
-    # El script mira la hora real de Madrid: el que no toca se cierra solo.
-    # Dias 6 y 0 = sabado y domingo.
-    - cron: '30 19 * * 6,0'
-    - cron: '30 20 * * 6,0'
+    - cron: '30 19 * * 1'
   workflow_dispatch:
 
 jobs:
@@ -37,12 +30,14 @@ jobs:
           RCP_PASS: ${{ secrets.RCP_PASS }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
-          # HORA_OBJETIVO: '22:30:30'
+          HORA_OBJETIVO: '22:29:59'
+          SONDEO: 'true'
+          SONDEO_MAX_SEG: '120'
           HORAS: '09:40,09:20,09:00,10:00'
           TEES: 'Tee 01 (Jugador 1)'
           MAX_INTENTOS: '3'
           MODO_PRUEBA: 'true'
-          VERIFICAR_DIA: 'false'
+          VERIFICAR_DIA: 'true'
           VER_NAVEGADOR: 'false'
         run: python reserva.py
 
