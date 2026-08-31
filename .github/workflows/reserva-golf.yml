@@ -34,7 +34,7 @@ jobs:
           RCP_PASS: ${{ secrets.RCP_PASS }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
-          HORA_OBJETIVO: '23:45:01'
+          HORA_OBJETIVO: '23:50:01'
           SEG_PRECARGA: '4'
           SONDEO: 'true'
           SONDEO_MAX_SEG: '120'
