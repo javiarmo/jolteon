@@ -10,7 +10,7 @@ on:
     # Dias 6 y 0 = sabado y domingo.
     - cron: '30 19 * * 6,0'
     - cron: '30 20 * * 6,0'
-  workflow_dispatch:          # permite lanzarlo a mano desde la web
+  workflow_dispatch:
 
 jobs:
   reservar:
@@ -41,7 +41,8 @@ jobs:
           HORAS: '09:40,09:20,09:00,10:00'
           TEES: 'Tee 01 (Jugador 1)'
           MAX_INTENTOS: '3'
-          MODO_PRUEBA: 'true'      # ponlo a 'false' cuando lo veas funcionar
+          MODO_PRUEBA: 'true'
+          VERIFICAR_DIA: 'false'
           VER_NAVEGADOR: 'false'
         run: python reserva.py
 
