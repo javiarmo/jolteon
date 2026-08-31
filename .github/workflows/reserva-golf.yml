@@ -29,23 +29,4 @@ jobs:
           RCP_USER: ${{ secrets.RCP_USER }}
           RCP_PASS: ${{ secrets.RCP_PASS }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
-          WA_APIKEY: ${{ secrets.WA_APIKEY }}
-          HORA_OBJETIVO: '22:00:01'
-          SEG_PRECARGA: '4'
-          SONDEO: 'true'
-          SONDEO_MAX_SEG: '120'
-          HORAS: '09:40,09:20,09:00,10:00'
-          TEES: 'Tee 01 (Jugador 1)'
-          MAX_INTENTOS: '3'
-          MODO_PRUEBA: 'true'
-          VERIFICAR_DIA: 'true'
-          VER_NAVEGADOR: 'false'
-        run: python reserva.py
-
-      - name: Guardar la captura
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: captura
-          path: '*.png'
-          if-no-files-found: ignore
+          WA_APIKEY: ${{ secrets.WA_APIKEY
