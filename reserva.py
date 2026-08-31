@@ -62,6 +62,10 @@ DIAS_SEMANA = ["lunes", "martes", "miércoles", "jueves",
 MODO_PRUEBA = os.environ.get("MODO_PRUEBA", "true").lower() == "true"
 VER_NAVEGADOR = os.environ.get("VER_NAVEGADOR", "true").lower() == "true"
 
+# Comprobar que el último día abierto coincide con el día en que se ejecuta.
+# Ponlo a 'false' solo para probar entre semana.
+VERIFICAR_DIA = os.environ.get("VERIFICAR_DIA", "true").lower() == "true"
+
 
 # --------------------------------------------------------------------------
 # Utilidades
@@ -218,10 +222,13 @@ def main():
 
         dia_esperado = DIAS_SEMANA[datetime.now(TZ).weekday()]
         if dia_esperado not in texto_dia.lower():
-            avisar(f"⚠️ Golf: no reservado. El último día abierto es "
-                   f"{texto_dia}, esperaba {dia_esperado}.")
-            nav.close()
-            sys.exit(1)
+            if VERIFICAR_DIA:
+                avisar(f"⚠️ Golf: no reservado. El último día abierto es "
+                       f"{texto_dia}, esperaba {dia_esperado}.")
+                nav.close()
+                sys.exit(1)
+            log(f"AVISO: esperaba {dia_esperado} pero sigo "
+                f"(VERIFICAR_DIA desactivado)")
 
         for intento in range(1, MAX_INTENTOS + 1):
             for hora in HORAS_PREFERIDAS:
