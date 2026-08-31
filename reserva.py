@@ -17,6 +17,7 @@ Redes de seguridad:
 Deja MODO_PRUEBA = True hasta verlo funcionar.
 """
 
+import csv
 import os
 import sys
 import time
@@ -31,6 +32,7 @@ load_dotenv()
 
 URL = "https://reservas.rcpineda.com/reservas/s/login/"
 HOME = "https://reservas.rcpineda.com/reservas/s/"
+HISTORIAL = "historial.csv"
 
 # GitHub trabaja en UTC; esto lo corrige solo, cambio de hora incluido.
 TZ = ZoneInfo("Europe/Madrid")
@@ -82,8 +84,33 @@ VERIFICAR_DIA = os.environ.get("VERIFICAR_DIA", "true").lower() == "true"
 # Utilidades
 # --------------------------------------------------------------------------
 
+# Datos que se van recogiendo para el historial.
+STATS = {
+    "inicio": "", "resultado": "", "fecha_reservada": "",
+    "hora_conseguida": "", "tee": "", "vueltas_sondeo": "",
+    "seg_tras_apertura": "", "detalle": "",
+}
+
+
 def log(msg):
     print(f"[{datetime.now(TZ):%H:%M:%S}] {msg}", flush=True)
+
+
+def registrar(resultado, detalle=""):
+    """Añade una línea al historial.csv. Nunca rompe la ejecución."""
+    STATS["resultado"] = resultado
+    if detalle:
+        STATS["detalle"] = detalle
+    try:
+        nuevo = not os.path.exists(HISTORIAL)
+        with open(HISTORIAL, "a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(STATS.keys()))
+            if nuevo:
+                w.writeheader()
+            w.writerow(STATS)
+        log(f"Historial actualizado: {resultado}")
+    except Exception as e:
+        log(f"No se pudo escribir el historial: {e}")
 
 
 def avisar(texto):
@@ -206,12 +233,14 @@ def sondear_dia(page, dia_esperado):
         vuelta += 1
         fecha, texto = elegir_ultimo_dia(page)
         if dia_esperado in texto.lower():
+            STATS["vueltas_sondeo"] = vuelta
             log(f"¡Abierto! {texto} en la vuelta {vuelta} "
                 f"({datetime.now(TZ):%H:%M:%S.%f})"[:-3] + ")")
             return fecha, texto
         log(f"Vuelta {vuelta}: aún {texto}. Recargo.")
         time.sleep(SONDEO_PAUSA)
         recargar_calendario(page)
+    STATS["vueltas_sondeo"] = vuelta
     log(f"Sondeo agotado tras {SONDEO_MAX_SEG}s. Último visto: {texto}")
     return None, texto
 
@@ -306,6 +335,7 @@ def main():
         if SONDEO:
             fecha, texto_dia = sondear_dia(page, dia_esperado)
             if fecha is None:
+                registrar("NO_ABRIO", f"último visto: {texto_dia}")
                 avisar(f"⚠️ Golf: el día no llegó a abrirse en "
                        f"{SONDEO_MAX_SEG}s. Sin reserva.")
                 nav.close()
@@ -316,6 +346,8 @@ def main():
 
         if dia_esperado not in texto_dia.lower():
             if VERIFICAR_DIA:
+                registrar("DIA_INCORRECTO",
+                          f"vi {texto_dia}, esperaba {dia_esperado}")
                 avisar(f"⚠️ Golf: no reservado. El último día abierto es "
                        f"{texto_dia}, esperaba {dia_esperado}.")
                 nav.close()
@@ -329,6 +361,14 @@ def main():
                     if intentar_slot(page, tee, hora):
                         estado = "Prueba OK" if MODO_PRUEBA else "Reserva hecha"
                         icono = "🧪" if MODO_PRUEBA else "⛳"
+                        STATS["fecha_reservada"] = fecha
+                        STATS["hora_conseguida"] = hora
+                        STATS["tee"] = tee
+                        if HORA_OBJETIVO:
+                            t0 = momento(HORA_OBJETIVO)
+                            STATS["seg_tras_apertura"] = round(
+                                (datetime.now(TZ) - t0).total_seconds(), 1)
+                        registrar("PRUEBA" if MODO_PRUEBA else "RESERVADA")
                         log(f"{estado}: {fecha} {hora} — {tee} "
                             f"({datetime.now(TZ):%H:%M:%S})")
                         avisar(f"{icono} {estado}: {fecha} a las {hora}. "
@@ -342,6 +382,8 @@ def main():
                 fecha, texto_dia = elegir_ultimo_dia(page)
 
         log("Sin reserva: todas las opciones ocupadas")
+        STATS["fecha_reservada"] = fecha
+        registrar("SIN_HUECO", f"probadas {', '.join(HORAS_PREFERIDAS)}")
         avisar(f"❌ Golf {fecha}: sin reserva. Ocupadas "
                f"{', '.join(HORAS_PREFERIDAS)} en {', '.join(TEES)}.")
         nav.close()
@@ -349,6 +391,7 @@ def main():
 
 
 if __name__ == "__main__":
+    STATS["inicio"] = f"{datetime.now(TZ):%Y-%m-%d %H:%M:%S}"
     try:
         log(f"Reloj — Madrid: {datetime.now(TZ):%Y-%m-%d %H:%M:%S} | "
             f"UTC: {datetime.now(ZoneInfo('UTC')):%H:%M:%S} | "
@@ -360,9 +403,11 @@ if __name__ == "__main__":
         raise
     except PWTimeout as e:
         log(f"TIMEOUT: {e}")
+        registrar("TIMEOUT", str(e)[:120].replace("\n", " "))
         avisar("⚠️ Golf: la web no respondió a tiempo. Sin reserva.")
         sys.exit(1)
     except Exception as e:
         log(f"ERROR: {e}")
+        registrar("ERROR", str(e)[:120].replace("\n", " "))
         avisar(f"⚠️ Golf: error en el script, sin reserva. {str(e)[:150]}")
         sys.exit(1)
