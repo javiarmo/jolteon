@@ -257,6 +257,9 @@ def main():
 
 if __name__ == "__main__":
     try:
+        log(f"Reloj — Madrid: {datetime.now(TZ):%Y-%m-%d %H:%M:%S} | "
+            f"UTC: {datetime.now(ZoneInfo('UTC')):%H:%M:%S} | "
+            f"desfase: {datetime.now(TZ).utcoffset()}")
         if HORA_OBJETIVO and not esperar_hasta(HORA_OBJETIVO):
             sys.exit(0)
         main()
