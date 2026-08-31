@@ -69,6 +69,10 @@ SONDEO = os.environ.get("SONDEO", "false").lower() == "true"
 SONDEO_MAX_SEG = int(os.environ.get("SONDEO_MAX_SEG", "120"))
 SONDEO_PAUSA = float(os.environ.get("SONDEO_PAUSA", "0.5"))
 
+# Cada cuántos minutos se refresca la página durante la espera larga, para
+# que Salesforce no cierre la sesión por inactividad.
+KEEPALIVE_MIN = int(os.environ.get("KEEPALIVE_MIN", "8"))
+
 DIAS_SEMANA = ["lunes", "martes", "miércoles", "jueves",
                "viernes", "sábado", "domingo"]
 
@@ -191,6 +195,45 @@ def ir_a_golf(page):
     page.wait_for_selector("a.sports-item[data-deporte='Golf']")
     page.click("a.sports-item[data-deporte='Golf']")
     page.wait_for_selector("div.days-container button.day-button")
+
+
+def sesion_viva(page):
+    """True si seguimos autenticados (no nos han echado al login)."""
+    if "/login" in page.url:
+        return False
+    return page.locator("div.days-container button.day-button").count() > 0 \
+        or page.locator("a.sports-item[data-deporte='Golf']").count() > 0
+
+
+def asegurar_sesion(page):
+    """Si la sesión ha caducado, vuelve a entrar."""
+    if sesion_viva(page):
+        return
+    log("Sesión caducada. Volviendo a entrar.")
+    login(page)
+    ir_a_golf(page)
+
+
+def espera_larga(page, objetivo):
+    """Espera hasta `objetivo` refrescando la página cada KEEPALIVE_MIN
+    minutos, para que la sesión de Salesforce no caduque."""
+    while True:
+        faltan = (objetivo - datetime.now(TZ)).total_seconds()
+        if faltan <= 0:
+            return
+        if faltan <= KEEPALIVE_MIN * 60:
+            dormir_hasta(objetivo, "Fin de la espera a las ")
+            return
+        time.sleep(KEEPALIVE_MIN * 60)
+        try:
+            recargar_calendario(page)
+            log(f"Sesión mantenida. Faltan {faltan/60:.0f} min.")
+        except Exception as e:
+            log(f"Keepalive falló ({e}), reintento login")
+            try:
+                asegurar_sesion(page)
+            except Exception as e2:
+                log(f"No pude recuperar la sesión: {e2}")
 
 
 def recargar_calendario(page):
@@ -321,11 +364,19 @@ def main():
         log("Calendario abierto y sesión lista")
 
         if HORA_OBJETIVO:
-            # Recargamos justo antes de la hora para que el día nuevo,
-            # que el club publica a las 22:30:00, ya esté en pantalla.
+            # Espera larga manteniendo viva la sesión.
+            espera_larga(page, momento(HORA_OBJETIVO, SEG_PRECARGA + 60))
+
+            # Última comprobación antes del momento crítico.
+            asegurar_sesion(page)
+
+            # Recarga final para que el día recién publicado esté en pantalla.
             dormir_hasta(momento(HORA_OBJETIVO, SEG_PRECARGA),
-                         f"Recargando a las ")
+                         "Recarga final a las ")
             recargar_calendario(page)
+            if not sesion_viva(page):
+                log("¡Sesión perdida en la recarga final! Reentrando.")
+                asegurar_sesion(page)
             log("Datos frescos. Listo para disparar.")
             dormir_hasta(momento(HORA_OBJETIVO), "DISPARO a las ")
 
