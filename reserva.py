@@ -379,8 +379,21 @@ def intentar_slot(page, tee, hora):
 def main():
     with sync_playwright() as p:
         nav = p.chromium.launch(headless=not VER_NAVEGADOR)
-        page = nav.new_page(viewport={"width": 1440, "height": 900})
+        # CLAVE: el runner de GitHub va en UTC, y el componente del club
+        # calcula qué días mostrar con la hora LOCAL del navegador. Sin esto,
+        # a las 22:00 de Madrid el navegador cree que son las 20:00 y no ve
+        # el día recién abierto.
+        ctx = nav.new_context(
+            viewport={"width": 1440, "height": 900},
+            timezone_id="Europe/Madrid",
+            locale="es-ES",
+        )
+        page = ctx.new_page()
         page.set_default_timeout(25000)
+
+        page.goto("about:blank")
+        hora_nav = page.evaluate("() => new Date().toString()")
+        log(f"Hora que ve el navegador: {hora_nav}")
 
         # ---- FASE 1: preparación, ANTES de la hora objetivo ----
         # Login y navegación se hacen ya, para no gastar segundos después.
