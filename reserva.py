@@ -190,11 +190,31 @@ def login(page):
     raise RuntimeError("No se pudo entrar tras 3 intentos")
 
 
+def esperar_dias_completos(page, max_seg=6):
+    """El LWC pinta los días de uno en uno. Si leemos demasiado pronto,
+    el 'último día' que vemos no es el real. Esperamos a que la lista
+    deje de crecer antes de fiarnos de ella."""
+    sel = "div.days-container button.day-button"
+    page.wait_for_selector(sel, timeout=20000)
+    previo, estables, limite = -1, 0, datetime.now(TZ) + timedelta(seconds=max_seg)
+    while datetime.now(TZ) < limite:
+        actual = page.locator(sel).count()
+        if actual == previo and actual > 0:
+            estables += 1
+            if estables >= 3:          # 3 lecturas seguidas iguales
+                return actual
+        else:
+            estables = 0
+        previo = actual
+        time.sleep(0.15)
+    return page.locator(sel).count()
+
+
 def ir_a_golf(page):
     """Desde la portada, entra en la pantalla de calendario de golf."""
     page.wait_for_selector("a.sports-item[data-deporte='Golf']")
     page.click("a.sports-item[data-deporte='Golf']")
-    page.wait_for_selector("div.days-container button.day-button")
+    esperar_dias_completos(page)
 
 
 def sesion_viva(page):
@@ -243,8 +263,13 @@ def recargar_calendario(page):
     ir_a_golf(page)
 
 
-def elegir_ultimo_dia(page):
+def elegir_ultimo_dia(page, trazar=False):
     """Selecciona el último día del scroller. Devuelve (fecha, texto)."""
+    n = esperar_dias_completos(page)
+    if trazar:
+        dias = page.locator("div.days-container button.day-button")
+        vistos = [dias.nth(i).get_attribute("data-day") for i in range(n)]
+        log(f"Días visibles ({n}): {', '.join(vistos)}")
     ultimo = page.locator("div.days-container button.day-button").last
     fecha = ultimo.get_attribute("data-day")
     texto = ultimo.inner_text().replace("\n", " ")
@@ -274,7 +299,7 @@ def sondear_dia(page, dia_esperado):
     texto = ""
     while datetime.now(TZ) < limite:
         vuelta += 1
-        fecha, texto = elegir_ultimo_dia(page)
+        fecha, texto = elegir_ultimo_dia(page, trazar=(vuelta == 1))
         if dia_esperado in texto.lower():
             STATS["vueltas_sondeo"] = vuelta
             log(f"¡Abierto! {texto} en la vuelta {vuelta} "
