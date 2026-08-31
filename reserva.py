@@ -264,45 +264,11 @@ def recargar_calendario(page):
 
 
 def firma_slots(page):
-    """Huella del estado actual de los slots. Sirve para saber si el
-    componente ya ha repintado tras cambiar de día."""
-    try:
-        return page.evaluate("""() => {
-            const b = document.querySelectorAll(
-                'div.slots-container button[data-slot]');
-            let s = b.length + '|';
-            for (let i = 0; i < b.length; i++) {
-                s += b[i].getAttribute('data-slot') + b[i].className + ';';
-            }
-            return s;
-        }""")
-    except Exception:
-        return ""
-
-
-def esperar_slots_estables(page, max_seg=8):
-    """Tras cambiar de día, el LWC repinta los slots. Si leemos antes de
-    tiempo vemos los del día anterior. Esperamos a que se estabilicen."""
-    sel = "div.slots-container button[data-slot]"
-    try:
-        page.wait_for_selector(sel, timeout=15000)
-    except PWTimeout:
-        return 0
-    previo, estables = -1, 0
-    limite = datetime.now(TZ) + timedelta(seconds=max_seg)
-    while datetime.now(TZ) < limite:
-        libres = page.locator("button.slds-button_success[data-slot]").count()
-        total = page.locator(sel).count()
-        firma = (total, libres)
-        if firma == previo and total > 0:
-            estables += 1
-            if estables >= 3:
-                return total
-        else:
-            estables = 0
-        previo = firma
-        time.sleep(0.12)
-    return page.locator(sel).count()
+    """Huella del estado de los slots usando locators (no JS: la página
+    bloquea evaluate y devolvía siempre vacío)."""
+    total = page.locator("div.slots-container button[data-slot]").count()
+    libres = page.locator("button.slds-button_success[data-slot]").count()
+    return (total, libres)
 
 
 def elegir_ultimo_dia(page, trazar=False):
@@ -331,22 +297,21 @@ def elegir_ultimo_dia(page, trazar=False):
     except PWTimeout:
         log("Aviso: el día no se marcó como activo a tiempo")
 
+    # Al cargar, la web muestra el día de HOY, que no tiene huecos libres.
+    # El día recién abierto tiene muchos. Damos el repintado por bueno
+    # cuando la huella cambia y además aparecen huecos libres.
     t0 = datetime.now(TZ)
-    limite = t0 + timedelta(seconds=12)
-    cambio = False
+    limite = t0 + timedelta(seconds=10)
+    ahora = antes
     while datetime.now(TZ) < limite:
-        if firma_slots(page) != antes:
-            cambio = True
+        ahora = firma_slots(page)
+        if ahora != antes and ahora[1] > 0:
             break
-        time.sleep(0.1)
+        time.sleep(0.08)
 
     tardanza = (datetime.now(TZ) - t0).total_seconds()
-    if cambio:
-        log(f"Slots repintados en {tardanza:.1f}s")
-    else:
-        log(f"Aviso: los slots NO cambiaron en {tardanza:.0f}s")
-
-    esperar_slots_estables(page)
+    log(f"Slots del día listos en {tardanza:.2f}s "
+        f"({ahora[0]} huecos, {ahora[1]} libres)")
     return fecha, texto
 
 
