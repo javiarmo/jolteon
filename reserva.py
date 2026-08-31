@@ -61,6 +61,12 @@ MAX_INTENTOS = int(os.environ.get("MAX_INTENTOS", "3"))
 # para llegar al instante exacto con los datos ya frescos en pantalla.
 SEG_PRECARGA = int(os.environ.get("SEG_PRECARGA", "12"))
 
+# Modo sondeo: en vez de mirar una sola vez, recarga en bucle desde la hora
+# objetivo hasta que aparece el día esperado. Así se entra en cuanto abre.
+SONDEO = os.environ.get("SONDEO", "false").lower() == "true"
+SONDEO_MAX_SEG = int(os.environ.get("SONDEO_MAX_SEG", "120"))
+SONDEO_PAUSA = float(os.environ.get("SONDEO_PAUSA", "0.5"))
+
 DIAS_SEMANA = ["lunes", "martes", "miércoles", "jueves",
                "viernes", "sábado", "domingo"]
 
@@ -190,6 +196,26 @@ def volver_al_calendario(page):
     elegir_ultimo_dia(page)
 
 
+def sondear_dia(page, dia_esperado):
+    """Recarga el calendario hasta que aparezca el día esperado.
+    Devuelve (fecha, texto) o (None, ultimo_texto_visto) si se agota."""
+    limite = datetime.now(TZ) + timedelta(seconds=SONDEO_MAX_SEG)
+    vuelta = 0
+    texto = ""
+    while datetime.now(TZ) < limite:
+        vuelta += 1
+        fecha, texto = elegir_ultimo_dia(page)
+        if dia_esperado in texto.lower():
+            log(f"¡Abierto! {texto} en la vuelta {vuelta} "
+                f"({datetime.now(TZ):%H:%M:%S.%f})"[:-3] + ")")
+            return fecha, texto
+        log(f"Vuelta {vuelta}: aún {texto}. Recargo.")
+        time.sleep(SONDEO_PAUSA)
+        recargar_calendario(page)
+    log(f"Sondeo agotado tras {SONDEO_MAX_SEG}s. Último visto: {texto}")
+    return None, texto
+
+
 def intentar_slot(page, tee, hora):
     """Intenta reservar una hora concreta en un tee concreto.
     Devuelve True si la reserva queda hecha (o simulada)."""
@@ -275,10 +301,19 @@ def main():
             dormir_hasta(momento(HORA_OBJETIVO), "DISPARO a las ")
 
         # ---- FASE 2: a partir de aquí cada décima cuenta ----
-        fecha, texto_dia = elegir_ultimo_dia(page)
-        log(f"Último día disponible: {texto_dia} ({fecha})")
-
         dia_esperado = DIAS_SEMANA[datetime.now(TZ).weekday()]
+
+        if SONDEO:
+            fecha, texto_dia = sondear_dia(page, dia_esperado)
+            if fecha is None:
+                avisar(f"⚠️ Golf: el día no llegó a abrirse en "
+                       f"{SONDEO_MAX_SEG}s. Sin reserva.")
+                nav.close()
+                sys.exit(1)
+        else:
+            fecha, texto_dia = elegir_ultimo_dia(page)
+            log(f"Último día disponible: {texto_dia} ({fecha})")
+
         if dia_esperado not in texto_dia.lower():
             if VERIFICAR_DIA:
                 avisar(f"⚠️ Golf: no reservado. El último día abierto es "
