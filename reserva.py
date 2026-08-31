@@ -263,6 +263,31 @@ def recargar_calendario(page):
     ir_a_golf(page)
 
 
+def esperar_slots_estables(page, max_seg=8):
+    """Tras cambiar de día, el LWC repinta los slots. Si leemos antes de
+    tiempo vemos los del día anterior. Esperamos a que se estabilicen."""
+    sel = "div.slots-container button[data-slot]"
+    try:
+        page.wait_for_selector(sel, timeout=15000)
+    except PWTimeout:
+        return 0
+    previo, estables = -1, 0
+    limite = datetime.now(TZ) + timedelta(seconds=max_seg)
+    while datetime.now(TZ) < limite:
+        libres = page.locator("button.slds-button_success[data-slot]").count()
+        total = page.locator(sel).count()
+        firma = (total, libres)
+        if firma == previo and total > 0:
+            estables += 1
+            if estables >= 3:
+                return total
+        else:
+            estables = 0
+        previo = firma
+        time.sleep(0.12)
+    return page.locator(sel).count()
+
+
 def elegir_ultimo_dia(page, trazar=False):
     """Selecciona el último día del scroller. Devuelve (fecha, texto)."""
     n = esperar_dias_completos(page)
@@ -274,9 +299,17 @@ def elegir_ultimo_dia(page, trazar=False):
     fecha = ultimo.get_attribute("data-day")
     texto = ultimo.inner_text().replace("\n", " ")
     ultimo.click()
-    # Espera a que repinte los slots, sin pausa fija.
-    page.wait_for_selector("div.slots-container button[data-slot]",
-                           timeout=15000)
+
+    # El día seleccionado pasa a slds-button_brand. Esperamos a que sea el
+    # nuestro: hasta entonces, los slots en pantalla son del día anterior.
+    try:
+        page.wait_for_selector(
+            f"button.day-button.slds-button_brand[data-day='{fecha}']",
+            timeout=10000)
+    except PWTimeout:
+        log("Aviso: el día no se marcó como activo a tiempo")
+
+    esperar_slots_estables(page)
     return fecha, texto
 
 
@@ -323,6 +356,15 @@ def intentar_slot(page, tee, hora):
 
     boton = bloque.locator(f"button.slds-button_success[data-slot='{hora}']")
     if boton.count() == 0:
+        existe = bloque.locator(f"button[data-slot='{hora}']")
+        if existe.count() == 0:
+            log(f"{hora}: ese hueco no existe en {tee}")
+        else:
+            clases = existe.first.get_attribute("class") or ""
+            estado = ("ocupado" if "destructive" in clases
+                      else "no disponible" if "no-disponible" in clases
+                      else clases)
+            log(f"{hora} en {tee}: {estado}")
         return False
 
     log(f"Probando {hora} en {tee}")
@@ -445,6 +487,15 @@ def main():
                 f"(VERIFICAR_DIA desactivado)")
 
         for intento in range(1, MAX_INTENTOS + 1):
+            libres = page.locator("button.slds-button_success[data-slot]")
+            n = libres.count()
+            if n:
+                muestra = [libres.nth(i).get_attribute("data-slot")
+                           for i in range(min(n, 12))]
+                log(f"Huecos libres en pantalla: {n} ({', '.join(muestra)}...)")
+            else:
+                log("No veo ningún hueco libre en pantalla")
+
             for hora in HORAS_PREFERIDAS:
                 for tee in TEES:
                     if intentar_slot(page, tee, hora):
