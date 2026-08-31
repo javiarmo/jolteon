@@ -263,6 +263,23 @@ def recargar_calendario(page):
     ir_a_golf(page)
 
 
+def firma_slots(page):
+    """Huella del estado actual de los slots. Sirve para saber si el
+    componente ya ha repintado tras cambiar de día."""
+    try:
+        return page.evaluate("""() => {
+            const b = document.querySelectorAll(
+                'div.slots-container button[data-slot]');
+            let s = b.length + '|';
+            for (let i = 0; i < b.length; i++) {
+                s += b[i].getAttribute('data-slot') + b[i].className + ';';
+            }
+            return s;
+        }""")
+    except Exception:
+        return ""
+
+
 def esperar_slots_estables(page, max_seg=8):
     """Tras cambiar de día, el LWC repinta los slots. Si leemos antes de
     tiempo vemos los del día anterior. Esperamos a que se estabilicen."""
@@ -298,16 +315,36 @@ def elegir_ultimo_dia(page, trazar=False):
     ultimo = page.locator("div.days-container button.day-button").last
     fecha = ultimo.get_attribute("data-day")
     texto = ultimo.inner_text().replace("\n", " ")
+
+    # Huella de los slots ANTES de pulsar: son los del día que estuviera
+    # seleccionado. Sabremos que el repintado terminó cuando cambie.
+    antes = firma_slots(page)
+
     ultimo.click()
 
-    # El día seleccionado pasa a slds-button_brand. Esperamos a que sea el
-    # nuestro: hasta entonces, los slots en pantalla son del día anterior.
+    # El botón del día pasa a slds-button_brand nada más pulsar, pero los
+    # slots tardan más porque el componente pide los datos al servidor.
     try:
         page.wait_for_selector(
             f"button.day-button.slds-button_brand[data-day='{fecha}']",
             timeout=10000)
     except PWTimeout:
         log("Aviso: el día no se marcó como activo a tiempo")
+
+    t0 = datetime.now(TZ)
+    limite = t0 + timedelta(seconds=12)
+    cambio = False
+    while datetime.now(TZ) < limite:
+        if firma_slots(page) != antes:
+            cambio = True
+            break
+        time.sleep(0.1)
+
+    tardanza = (datetime.now(TZ) - t0).total_seconds()
+    if cambio:
+        log(f"Slots repintados en {tardanza:.1f}s")
+    else:
+        log(f"Aviso: los slots NO cambiaron en {tardanza:.0f}s")
 
     esperar_slots_estables(page)
     return fecha, texto
