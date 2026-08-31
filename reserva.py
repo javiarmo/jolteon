@@ -30,6 +30,7 @@ from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 load_dotenv()
 
 URL = "https://reservas.rcpineda.com/reservas/s/login/"
+HOME = "https://reservas.rcpineda.com/reservas/s/"
 
 # GitHub trabaja en UTC; esto lo corrige solo, cambio de hora incluido.
 TZ = ZoneInfo("Europe/Madrid")
@@ -58,7 +59,7 @@ MAX_INTENTOS = int(os.environ.get("MAX_INTENTOS", "3"))
 
 # Segundos antes de la hora objetivo en los que se recarga el calendario,
 # para llegar al instante exacto con los datos ya frescos en pantalla.
-SEG_PRECARGA = int(os.environ.get("SEG_PRECARGA", "6"))
+SEG_PRECARGA = int(os.environ.get("SEG_PRECARGA", "12"))
 
 DIAS_SEMANA = ["lunes", "martes", "miércoles", "jueves",
                "viernes", "sábado", "domingo"]
@@ -159,6 +160,13 @@ def ir_a_golf(page):
     page.wait_for_selector("div.days-container button.day-button")
 
 
+def recargar_calendario(page):
+    """Vuelve a la portada y entra en golf con datos frescos.
+    No sirve page.reload(): desde el calendario no existe la tarjeta GOLF."""
+    page.goto(HOME, wait_until="domcontentloaded")
+    ir_a_golf(page)
+
+
 def elegir_ultimo_dia(page):
     """Selecciona el último día del scroller. Devuelve (fecha, texto)."""
     ultimo = page.locator("div.days-container button.day-button").last
@@ -178,9 +186,7 @@ def volver_al_calendario(page):
         page.wait_for_selector("div.days-container button.day-button",
                                timeout=10000)
     except PWTimeout:
-        page.goto("https://reservas.rcpineda.com/reservas/s/",
-                  wait_until="domcontentloaded")
-        ir_a_golf(page)
+        recargar_calendario(page)
     elegir_ultimo_dia(page)
 
 
@@ -205,7 +211,12 @@ def intentar_slot(page, tee, hora):
         page.wait_for_selector("c-detalles-reserva select.picklist-selector",
                                timeout=15000)
     except PWTimeout:
-        log("No abrió los detalles: se la han llevado. Vuelvo atrás.")
+        log("No abrió los detalles. Vuelvo atrás.")
+        try:
+            page.screenshot(path=f"fallo-{hora.replace(':','')}.png",
+                            full_page=True)
+        except Exception:
+            pass
         volver_al_calendario(page)
         return False
 
@@ -259,8 +270,7 @@ def main():
             # que el club publica a las 22:30:00, ya esté en pantalla.
             dormir_hasta(momento(HORA_OBJETIVO, SEG_PRECARGA),
                          f"Recargando a las ")
-            page.reload(wait_until="domcontentloaded")
-            ir_a_golf(page)
+            recargar_calendario(page)
             log("Datos frescos. Listo para disparar.")
             dormir_hasta(momento(HORA_OBJETIVO), "DISPARO a las ")
 
@@ -293,8 +303,7 @@ def main():
 
             if intento < MAX_INTENTOS:
                 log(f"Ronda {intento} sin suerte, recargo y reintento")
-                page.reload(wait_until="domcontentloaded")
-                ir_a_golf(page)
+                recargar_calendario(page)
                 fecha, texto_dia = elegir_ultimo_dia(page)
 
         log("Sin reserva: todas las opciones ocupadas")
