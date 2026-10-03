@@ -2,18 +2,19 @@
 
 | Métrica | Valor |
 |---|---|
-| Ejecuciones | 13 |
-| Reservas conseguidas | 3/11 |
-| Segundos hasta el clic (media) | 15.1s |
+| Ejecuciones | 14 |
+| Reservas conseguidas | 4/12 |
+| Segundos hasta el clic (media) | 15.6s |
 | Segundos hasta el clic (peor) | 22.4s |
-| Vueltas de sondeo (media) | 4.3 |
+| Vueltas de sondeo (media) | 4.1 |
 
-**Horas conseguidas:** 09:40 (3)
+**Horas conseguidas:** 09:40 (3), 09:00 (1)
 
 ## Detalle
 
 | Ejecución | Resultado | Día reservado | Hora | Vueltas | Seg. | Notas |
 |---|---|---|---|---|---|---|
+| 2026-10-03 21:01:19 | ⛳ RESERVADA | 2026-10-10 | 09:00 | 1 | 17.1 |  |
 | 2026-09-26 21:01:23 | ⛳ RESERVADA | 2026-10-03 | 09:40 | 1 | 12.4 |  |
 | 2026-09-20 21:01:16 | ❌ SIN_HUECO | 2026-09-27 | — | 1 | — | probadas 09:40, 09:20, 09:00, 10:00 |
 | 2026-09-19 21:01:19 | ❌ SIN_HUECO | 2026-09-26 | — | 1 | — | probadas 09:40, 09:20, 09:00, 10:00 |
