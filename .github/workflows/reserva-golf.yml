@@ -1,5 +1,6 @@
 name: Reserva golf Pineda
 
+# Lo dispara cron-job.org, que manda las horas en el cuerpo de la peticion.
 on:
   workflow_dispatch:
     inputs:
@@ -20,11 +21,9 @@ jobs:
       contents: write
 
     steps:
-      - name: Descargar el codigo
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Preparar Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
@@ -33,17 +32,17 @@ jobs:
           pip install playwright python-dotenv
           playwright install --with-deps chromium
 
-      - name: Ejecutar la reserva
+      - name: Reservar
         env:
           RCP_USER: ${{ secrets.RCP_USER }}
           RCP_PASS: ${{ secrets.RCP_PASS }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
+          HORAS: ${{ inputs.horas }}
           HORA_OBJETIVO: '22:00:01'
           SEG_PRECARGA: '4'
           SONDEO: 'true'
           SONDEO_MAX_SEG: '120'
-          HORAS: ${{ inputs.horas || '09:00,09:20,09:40,10:00' }}
           TEES: 'Tee 01 (Jugador 1)'
           MAX_INTENTOS: '3'
           MODO_PRUEBA: 'false'
@@ -69,6 +68,4 @@ jobs:
             git add historial.csv historial.md
             git diff --staged --quiet || git commit -m "Historial: $(date +%F)"
             git push
-          else
-            echo "Sin historial que guardar"
           fi
