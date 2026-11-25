@@ -49,7 +49,7 @@ WA_APIKEY = os.environ.get("WA_APIKEY")
 
 # Horas por orden de preferencia.
 HORAS_PREFERIDAS = [h.strip() for h in os.environ.get(
-    "HORAS", "09:40,09:20,09:00,10:00").split(",") if h.strip()]
+    "HORAS", "09:00,09:20,09:40,10:00").split(",") if h.strip()]
 
 # Tees por orden de preferencia. Si la hora está pillada en el primero,
 # prueba el siguiente.
