@@ -6,7 +6,7 @@ on:
       horas:
         description: 'Horas por orden de preferencia'
         required: false
-        default: '09:40,09:20,09:00,10:00'
+        default: '09:00,09:20,09:40,10:00'
 
 concurrency:
   group: reserva-golf
@@ -43,7 +43,7 @@ jobs:
           SEG_PRECARGA: '4'
           SONDEO: 'true'
           SONDEO_MAX_SEG: '120'
-          HORAS: ${{ inputs.horas || '09:40,09:20,09:00,10:00' }}
+          HORAS: ${{ inputs.horas || '09:00,09:20,09:40,10:00' }}
           TEES: 'Tee 01 (Jugador 1)'
           MAX_INTENTOS: '3'
           MODO_PRUEBA: 'false'
