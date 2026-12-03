@@ -47,9 +47,12 @@ MAX_ESPERA_MIN = 100
 WA_PHONE = os.environ.get("WA_PHONE")
 WA_APIKEY = os.environ.get("WA_APIKEY")
 
+# Nombre que encabeza los avisos de WhatsApp, para distinguir cuentas.
+JUGADOR = os.environ.get("JUGADOR", "Golf")
+
 # Horas por orden de preferencia.
 HORAS_PREFERIDAS = [h.strip() for h in os.environ.get(
-    "HORAS", "09:00,09:20,09:40,10:00").split(",") if h.strip()]
+    "HORAS", "09:40,09:20,09:00,10:00").split(",") if h.strip()]
 
 # Tees por orden de preferencia. Si la hora está pillada en el primero,
 # prueba el siguiente.
@@ -121,6 +124,7 @@ def avisar(texto):
     """Manda un WhatsApp vía CallMeBot. Si falla, no rompe el script."""
     if not (WA_PHONE and WA_APIKEY):
         return
+    texto = f"Salidas {JUGADOR}\n{texto}"
     for intento in (1, 2):
         try:
             params = urllib.parse.urlencode({
@@ -469,7 +473,7 @@ def main():
             fecha, texto_dia = sondear_dia(page, dia_esperado)
             if fecha is None:
                 registrar("NO_ABRIO", f"último visto: {texto_dia}")
-                avisar(f"⚠️ Golf: el día no llegó a abrirse en "
+                avisar(f"⚠️ El día no llegó a abrirse en "
                        f"{SONDEO_MAX_SEG}s. Sin reserva.")
                 nav.close()
                 sys.exit(1)
@@ -481,7 +485,7 @@ def main():
             if VERIFICAR_DIA:
                 registrar("DIA_INCORRECTO",
                           f"vi {texto_dia}, esperaba {dia_esperado}")
-                avisar(f"⚠️ Golf: no reservado. El último día abierto es "
+                avisar(f"⚠️ No reservado. El último día abierto es "
                        f"{texto_dia}, esperaba {dia_esperado}.")
                 nav.close()
                 sys.exit(1)
@@ -526,7 +530,7 @@ def main():
         log("Sin reserva: todas las opciones ocupadas")
         STATS["fecha_reservada"] = fecha
         registrar("SIN_HUECO", f"probadas {', '.join(HORAS_PREFERIDAS)}")
-        avisar(f"❌ Golf {fecha}: sin reserva. Ocupadas "
+        avisar(f"❌ {fecha}: sin reserva. Ocupadas "
                f"{', '.join(HORAS_PREFERIDAS)} en {', '.join(TEES)}.")
         nav.close()
         sys.exit(1)
@@ -546,10 +550,10 @@ if __name__ == "__main__":
     except PWTimeout as e:
         log(f"TIMEOUT: {e}")
         registrar("TIMEOUT", str(e)[:120].replace("\n", " "))
-        avisar("⚠️ Golf: la web no respondió a tiempo. Sin reserva.")
+        avisar("⚠️ La web no respondió a tiempo. Sin reserva.")
         sys.exit(1)
     except Exception as e:
         log(f"ERROR: {e}")
         registrar("ERROR", str(e)[:120].replace("\n", " "))
-        avisar(f"⚠️ Golf: error en el script, sin reserva. {str(e)[:150]}")
+        avisar(f"⚠️ Error en el script, sin reserva. {str(e)[:150]}")
         sys.exit(1)
