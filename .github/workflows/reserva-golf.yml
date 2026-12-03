@@ -1,24 +1,31 @@
 name: Reserva golf Pineda
 
-# Lo dispara cron-job.org, que manda las horas en el cuerpo de la peticion.
 on:
   workflow_dispatch:
     inputs:
-      horas:
-        description: 'Horas por orden de preferencia'
+      horas_1:
+        description: 'Horas cuenta principal'
         required: false
-        default: '09:00,09:20,09:40,10:00'
-
-concurrency:
-  group: reserva-golf
-  cancel-in-progress: false
+        default: '09:20,09:00'
+      horas_2:
+        description: 'Horas segunda cuenta'
+        required: false
+        default: '09:40,10:00'
 
 jobs:
   reservar:
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    permissions:
-      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cuenta: principal
+            user_secret: RCP_USER
+            pass_secret: RCP_PASS
+          - cuenta: segunda
+            user_secret: RCP_USER_2
+            pass_secret: RCP_PASS_2
 
     steps:
       - uses: actions/checkout@v4
@@ -34,19 +41,18 @@ jobs:
 
       - name: Reservar
         env:
-          RCP_USER: ${{ secrets.RCP_USER }}
-          RCP_PASS: ${{ secrets.RCP_PASS }}
+          RCP_USER: ${{ secrets[matrix.user_secret] }}
+          RCP_PASS: ${{ secrets[matrix.pass_secret] }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
-          HORAS: ${{ inputs.horas }}
-          HORA_OBJETIVO: '22:00:01'
+          HORAS: ${{ matrix.cuenta == 'principal' && inputs.horas_1 || inputs.horas_2 }}
           SEG_PRECARGA: '4'
           SONDEO: 'true'
           SONDEO_MAX_SEG: '120'
           TEES: 'Tee 01 (Jugador 1)'
           MAX_INTENTOS: '3'
-          MODO_PRUEBA: 'false'
-          VERIFICAR_DIA: 'true'
+          MODO_PRUEBA: 'true'
+          VERIFICAR_DIA: 'false'
           VER_NAVEGADOR: 'false'
         run: python reserva.py
 
@@ -54,18 +60,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: captura
+          name: captura-${{ matrix.cuenta }}
           path: '*.png'
           if-no-files-found: ignore
-
-      - name: Actualizar historial
-        if: always()
-        run: |
-          python historial.py || true
-          if [ -f historial.csv ]; then
-            git config user.name "github-actions"
-            git config user.email "actions@github.com"
-            git add historial.csv historial.md
-            git diff --staged --quiet || git commit -m "Historial: $(date +%F)"
-            git push
-          fi
