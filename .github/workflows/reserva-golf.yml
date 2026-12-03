@@ -1,4 +1,4 @@
-name: Reserva golf Pineda
+name: Jolteon - Reserva golf Pineda
 
 on:
   workflow_dispatch:
@@ -20,10 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - cuenta: principal
+          - cuenta: javier
             user_secret: RCP_USER
             pass_secret: RCP_PASS
-          - cuenta: segunda
+          - cuenta: luis
             user_secret: RCP_USER_2
             pass_secret: RCP_PASS_2
 
@@ -45,7 +45,7 @@ jobs:
           RCP_PASS: ${{ secrets[matrix.pass_secret] }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
-          HORAS: ${{ matrix.cuenta == 'principal' && inputs.horas_1 || inputs.horas_2 }}
+          HORAS: ${{ matrix.cuenta == 'javier' && inputs.horas_1 || inputs.horas_2 }}
           SEG_PRECARGA: '4'
           SONDEO: 'true'
           SONDEO_MAX_SEG: '120'
