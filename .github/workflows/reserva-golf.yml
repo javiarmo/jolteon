@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       horas_1:
-        description: 'Horas cuenta principal'
+        description: 'Horas cuenta javier'
         required: false
         default: '09:20,09:00'
       horas_2:
-        description: 'Horas segunda cuenta'
+        description: 'Horas cuenta luis'
         required: false
         default: '09:40,10:00'
 
@@ -46,13 +46,15 @@ jobs:
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
           HORAS: ${{ matrix.cuenta == 'javier' && inputs.horas_1 || inputs.horas_2 }}
+          JUGADOR: ${{ matrix.cuenta == 'javier' && 'Javier Arbona' || 'Luis PG' }}
+          HORA_OBJETIVO: '22:00:01'
           SEG_PRECARGA: '4'
           SONDEO: 'true'
           SONDEO_MAX_SEG: '120'
           TEES: 'Tee 01 (Jugador 1)'
           MAX_INTENTOS: '3'
-          MODO_PRUEBA: 'true'
-          VERIFICAR_DIA: 'false'
+          MODO_PRUEBA: 'false'
+          VERIFICAR_DIA: 'true'
           VER_NAVEGADOR: 'false'
         run: python reserva.py
 
