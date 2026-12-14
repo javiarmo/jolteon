@@ -8,9 +8,9 @@ on:
         required: false
         default: '09:20,09:00'
       horas_2:
-        description: 'Horas cuenta luis'
+        description: 'Horas cuenta luis (vacio = no reserva)'
         required: false
-        default: '09:40,10:00'
+        default: ''
 
 jobs:
   reservar:
@@ -35,11 +35,13 @@ jobs:
           python-version: '3.12'
 
       - name: Instalar dependencias
+        if: matrix.cuenta == 'javier' || inputs.horas_2 != ''
         run: |
           pip install playwright python-dotenv
           playwright install --with-deps chromium
 
       - name: Reservar
+        if: matrix.cuenta == 'javier' || inputs.horas_2 != ''
         env:
           RCP_USER: ${{ secrets[matrix.user_secret] }}
           RCP_PASS: ${{ secrets[matrix.pass_secret] }}
