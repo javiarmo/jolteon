@@ -11,6 +11,10 @@ on:
         description: 'Horas cuenta luis (vacio = no reserva)'
         required: false
         default: ''
+      horas_3:
+        description: 'Horas cuenta carlos (vacio = no reserva)'
+        required: false
+        default: ''
 
 jobs:
   reservar:
@@ -23,9 +27,18 @@ jobs:
           - cuenta: javier
             user_secret: RCP_USER
             pass_secret: RCP_PASS
+            horas_input: horas_1
+            jugador: Javier Arbona
           - cuenta: luis
             user_secret: RCP_USER_2
             pass_secret: RCP_PASS_2
+            horas_input: horas_2
+            jugador: Luis PG
+          - cuenta: carlos
+            user_secret: RCP_USER_3
+            pass_secret: RCP_PASS_3
+            horas_input: horas_3
+            jugador: Carlos Lara
 
     steps:
       - uses: actions/checkout@v4
@@ -35,20 +48,20 @@ jobs:
           python-version: '3.12'
 
       - name: Instalar dependencias
-        if: matrix.cuenta == 'javier' || inputs.horas_2 != ''
+        if: inputs[matrix.horas_input] != ''
         run: |
           pip install playwright python-dotenv
           playwright install --with-deps chromium
 
       - name: Reservar
-        if: matrix.cuenta == 'javier' || inputs.horas_2 != ''
+        if: inputs[matrix.horas_input] != ''
         env:
           RCP_USER: ${{ secrets[matrix.user_secret] }}
           RCP_PASS: ${{ secrets[matrix.pass_secret] }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
-          HORAS: ${{ matrix.cuenta == 'javier' && inputs.horas_1 || inputs.horas_2 }}
-          JUGADOR: ${{ matrix.cuenta == 'javier' && 'Javier Arbona' || 'Luis PG' }}
+          HORAS: ${{ inputs[matrix.horas_input] }}
+          JUGADOR: ${{ matrix.jugador }}
           HORA_OBJETIVO: '22:00:01'
           SEG_PRECARGA: '4'
           SONDEO: 'true'
