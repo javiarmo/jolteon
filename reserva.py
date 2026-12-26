@@ -415,7 +415,30 @@ def intentar_slot(page, tee, hora):
         return True
 
     page.click("button.reserve-btn")
-    page.wait_for_timeout(4000)
+
+    # El club puede rechazar la reserva DESPUES de pulsar (por ejemplo si otro
+    # socio ocupa plazas mientras rellenamos el formulario). Hay que mirar el
+    # desenlace en vez de dar por buena la pulsacion.
+    aviso = page.get_by_text("Hubo un error")
+    for _ in range(24):                      # hasta 12 s
+        if aviso.count() > 0:
+            try:
+                motivo = " ".join((aviso.first.inner_text() or "").split())
+            except Exception:
+                motivo = "error sin texto"
+            log(f"El club RECHAZO la reserva de las {hora}: {motivo}")
+            try:
+                page.screenshot(path=f"rechazo-{hora.replace(':','')}.png",
+                                full_page=True)
+            except Exception:
+                pass
+            volver_al_calendario(page)
+            return False
+        if page.locator("button.reserve-btn").count() == 0:
+            break                            # la pantalla cambio: aceptada
+        page.wait_for_timeout(500)
+
+    page.wait_for_timeout(1000)
     page.screenshot(path="confirmacion.png", full_page=True)
     return True
 
