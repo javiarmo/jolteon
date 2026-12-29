@@ -56,7 +56,12 @@ jobs:
           ENTRADAS: ${{ toJSON(inputs) }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, re
+          import json, os, re, sys
+
+          def aviso(texto):
+              """Al log del job. A stdout solo puede ir 'clave=valor',
+              porque esta salida va a parar a $GITHUB_OUTPUT."""
+              print(texto, file=sys.stderr)
 
           def bonito(alias):
               """javier_arbona -> Javier Arbona ; luis_pg -> Luis PG"""
@@ -90,13 +95,13 @@ jobs:
 
           # Una matriz vacia rompe el workflow: dejamos un hueco que se salta solo.
           if not lista:
-              print("!! el body no trae horas de nadie: no se reserva nada")
+              aviso("!! el body no trae horas de nadie: no se reserva nada")
               lista = [{"alias": "", "clave": "ninguna",
                         "jugador": "", "horas": ""}]
 
           for c in lista:
               if c["horas"]:
-                  print(f"-> {c['jugador']}: {c['horas']}   (alias {c['alias']})")
+                  aviso(f"-> {c['jugador']}: {c['horas']}   (alias {c['alias']})")
           print("matriz=" + json.dumps(lista))
           PY
 
