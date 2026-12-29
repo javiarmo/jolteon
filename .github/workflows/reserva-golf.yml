@@ -8,16 +8,17 @@ name: Jolteon - Reserva golf Pineda
 # Quien no aparezca en el body, no juega. Si solo pones javier_arbona,
 # sale solo el. Si no pones a nadie, no se reserva nada.
 #
-# EL NOMBRE DEL CAMPO LO DECIDE TODO:
+# LAS CREDENCIALES ESTAN TODAS EN UN SOLO SECRET, llamado RCP_CUENTAS:
 #
-#   campo:     javier_arbona
-#   secrets:   RCP_USER_JAVIER_ARBONA  y  RCP_PASS_JAVIER_ARBONA
-#   WhatsApp:  "Salidas Javier Arbona"
+#   {
+#     "javier_arbona": ["correo@ejemplo.com", "su clave"],
+#     "carlos_lara":   ["otro@ejemplo.com",   "su clave"]
+#   }
 #
 # PARA AÑADIR UN AMIGO NUEVO, dos cosas:
-#   1. sus dos secrets en GitHub, con ese patron exacto en mayusculas
+#   1. una linea mas dentro del secret RCP_CUENTAS
 #   2. su campo aqui abajo, copiando uno de los bloques
-# Caben 25 campos.
+# El alias tiene que ser identico en los dos sitios. Caben 25 campos.
 
 on:
   workflow_dispatch:
@@ -76,31 +77,26 @@ jobs:
 
               alias = re.sub(r"[^a-z0-9_]+", "_", str(alias).strip().lower())
               alias = alias.strip("_")
-              if not alias:
-                  continue
-              if alias in vistos:
-                  print(f"!! '{alias}' esta repetido, lo salto")
+              if not alias or alias in vistos:
                   continue
               vistos.add(alias)
 
               lista.append({
+                  "alias": alias,
                   "clave": alias.replace("_", "-"),
                   "jugador": bonito(alias),
-                  "user": "RCP_USER_" + alias.upper(),
-                  "pass": "RCP_PASS_" + alias.upper(),
                   "horas": horas,
               })
 
           # Una matriz vacia rompe el workflow: dejamos un hueco que se salta solo.
           if not lista:
               print("!! el body no trae horas de nadie: no se reserva nada")
-              lista = [{"clave": "ninguna", "jugador": "", "user": "",
-                        "pass": "", "horas": ""}]
+              lista = [{"alias": "", "clave": "ninguna",
+                        "jugador": "", "horas": ""}]
 
           for c in lista:
               if c["horas"]:
-                  print(f"-> {c['jugador']}: {c['horas']}   "
-                        f"(secrets {c['user']} / {c['pass']})")
+                  print(f"-> {c['jugador']}: {c['horas']}   (alias {c['alias']})")
           print("matriz=" + json.dumps(lista))
           PY
 
@@ -123,30 +119,56 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Falla en segundos y con un mensaje claro, en vez de descubrirlo
+      # a las 22:00 con un login fallido. No imprime ninguna credencial.
+      - name: Comprobar que su cuenta esta en RCP_CUENTAS
+        if: matrix.c.horas != ''
+        env:
+          RCP_CUENTAS: ${{ secrets.RCP_CUENTAS }}
+          ALIAS: ${{ matrix.c.alias }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+
+          bruto = os.environ.get("RCP_CUENTAS", "").strip()
+          alias = os.environ.get("ALIAS", "").strip().lower()
+
+          if not bruto:
+              sys.exit("No existe el secret RCP_CUENTAS. Crealo en "
+                       "Settings > Secrets and variables > Actions.")
+          try:
+              cuentas = json.loads(bruto)
+          except json.JSONDecodeError as e:
+              sys.exit(f"RCP_CUENTAS no es un JSON valido: {e}")
+          if not isinstance(cuentas, dict):
+              sys.exit('RCP_CUENTAS tiene que ser {"alias": ["correo", "clave"]}')
+
+          claves = {str(k).strip().lower(): v for k, v in cuentas.items()}
+          if alias not in claves:
+              sys.exit(f"'{alias}' no esta en RCP_CUENTAS. "
+                       f"Las que hay: {', '.join(sorted(claves)) or 'ninguna'}")
+
+          par = claves[alias]
+          if isinstance(par, dict):
+              par = [par.get("user", ""), par.get("pass", "")]
+          if not isinstance(par, (list, tuple)) or len(par) < 2 or not all(par[:2]):
+              sys.exit(f"La ficha de '{alias}' esta mal: "
+                       'tiene que ser ["correo", "clave"]')
+
+          print(f"Cuenta de '{alias}' encontrada.")
+          PY
+
       - name: Instalar dependencias
         if: matrix.c.horas != ''
         run: |
           pip install playwright python-dotenv
           playwright install --with-deps chromium
 
-      - name: Comprobar que existen sus secrets
-        if: matrix.c.horas != ''
-        env:
-          RCP_USER: ${{ secrets[matrix.c.user] }}
-          RCP_PASS: ${{ secrets[matrix.c.pass] }}
-        run: |
-          if [ -z "$RCP_USER" ] || [ -z "$RCP_PASS" ]; then
-            echo "No existen los secrets ${{ matrix.c.user }} y ${{ matrix.c.pass }}."
-            echo "Creálos en Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-          echo "Secrets encontrados."
-
       - name: Reservar
         if: matrix.c.horas != ''
         env:
-          RCP_USER: ${{ secrets[matrix.c.user] }}
-          RCP_PASS: ${{ secrets[matrix.c.pass] }}
+          RCP_CUENTAS: ${{ secrets.RCP_CUENTAS }}
+          ALIAS: ${{ matrix.c.alias }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
           HORAS: ${{ matrix.c.horas }}

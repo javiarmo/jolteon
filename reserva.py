@@ -18,6 +18,7 @@ Deja MODO_PRUEBA = True hasta verlo funcionar.
 """
 
 import csv
+import json
 import os
 import sys
 import time
@@ -49,6 +50,57 @@ WA_APIKEY = os.environ.get("WA_APIKEY")
 
 # Nombre que encabeza los avisos de WhatsApp, para distinguir cuentas.
 JUGADOR = os.environ.get("JUGADOR", "Golf")
+
+# Alias del jugador dentro de RCP_CUENTAS, p. ej. "carlos_lara".
+ALIAS = os.environ.get("ALIAS", "")
+
+
+def credenciales():
+    """Devuelve (correo, contrasena). Admite dos formas:
+
+    1. RCP_USER y RCP_PASS, un par suelto. Es lo que se usa en local.
+    2. RCP_CUENTAS, un JSON con todas las cuentas, del que se coge la
+       que corresponda a ALIAS:
+           {"carlos_lara": ["correo@x.com", "clave"], ...}
+
+    Nunca se escribe nada de esto en el log.
+    """
+    usuario = os.environ.get("RCP_USER", "").strip()
+    clave = os.environ.get("RCP_PASS", "").strip()
+    if usuario and clave:
+        return usuario, clave
+
+    bruto = os.environ.get("RCP_CUENTAS", "").strip()
+    if not bruto:
+        raise RuntimeError(
+            "No hay credenciales: falta RCP_USER/RCP_PASS o el secret RCP_CUENTAS")
+    try:
+        cuentas = json.loads(bruto)
+    except json.JSONDecodeError as e:
+        raise RuntimeError(
+            f"RCP_CUENTAS no es un JSON valido ({e}). "
+            "Revisa comas, comillas y llaves en el secret.") from None
+    if not isinstance(cuentas, dict):
+        raise RuntimeError("RCP_CUENTAS tiene que ser un objeto {alias: [correo, clave]}")
+
+    buscado = ALIAS.strip().lower()
+    if not buscado:
+        raise RuntimeError("Falta ALIAS para saber que cuenta usar de RCP_CUENTAS")
+
+    for nombre, par in cuentas.items():
+        if str(nombre).strip().lower() != buscado:
+            continue
+        if isinstance(par, dict):
+            par = [par.get("user", ""), par.get("pass", "")]
+        if not isinstance(par, (list, tuple)) or len(par) < 2 or not all(par[:2]):
+            raise RuntimeError(
+                f"La ficha de '{ALIAS}' en RCP_CUENTAS esta mal: "
+                "tiene que ser [\"correo\", \"clave\"]")
+        return str(par[0]).strip(), str(par[1])
+
+    disponibles = ", ".join(sorted(str(k) for k in cuentas)) or "ninguna"
+    raise RuntimeError(
+        f"'{ALIAS}' no aparece en RCP_CUENTAS. Las que hay: {disponibles}")
 
 # Horas por orden de preferencia.
 HORAS_PREFERIDAS = [h.strip() for h in os.environ.get(
@@ -177,13 +229,12 @@ def dormir_hasta(objetivo, etiqueta=""):
 
 def login(page):
     """Entra en el portal. Reintenta si la web va lenta."""
+    usuario, clave = credenciales()
     for intento in (1, 2, 3):
         try:
             page.goto(URL, wait_until="domcontentloaded")
-            page.fill("input[placeholder='Mail registrado']",
-                      os.environ["RCP_USER"])
-            page.fill("input[placeholder='Contraseña']",
-                      os.environ["RCP_PASS"])
+            page.fill("input[placeholder='Mail registrado']", usuario)
+            page.fill("input[placeholder='Contraseña']", clave)
             page.click("button.loginButton")
             page.wait_for_selector("a.sports-item[data-deporte='Golf']",
                                    timeout=25000)
