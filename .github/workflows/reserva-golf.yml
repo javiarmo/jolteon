@@ -21,8 +21,24 @@ name: Jolteon - Reserva golf Pineda
 on:
   workflow_dispatch:
     inputs:
-      manual:
-        description: 'Emergencia: alias=horas ; alias=horas. Si lo rellenas, manda sobre la web'
+      javier_arbona:
+        description: 'Horas de Javier Arbona. Vacio = lo que pida en la web'
+        required: false
+        default: ''
+      carlos_lara:
+        description: 'Horas de Carlos Lara. Vacio = lo que pida en la web'
+        required: false
+        default: ''
+      luis_pg:
+        description: 'Horas de Luis PG. Vacio = lo que pida en la web'
+        required: false
+        default: ''
+      ignacio_garvey:
+        description: 'Horas de Ignacio Garvey. Vacio = lo que pida en la web'
+        required: false
+        default: ''
+      alvaro_roman:
+        description: 'Horas de Alvaro Roman. Vacio = lo que pida en la web'
         required: false
         default: ''
       dias_vista:
@@ -39,7 +55,7 @@ jobs:
       - name: Decidir quien juega
         id: construir
         env:
-          MANUAL: ${{ inputs.manual }}
+          ENTRADAS: ${{ toJSON(inputs) }}
           DIAS_VISTA: ${{ inputs.dias_vista }}
           PETICIONES_URL: ${{ secrets.PETICIONES_URL }}
           PETICIONES_TOKEN: ${{ secrets.PETICIONES_TOKEN }}
@@ -73,18 +89,22 @@ jobs:
           fecha = (hoy + timedelta(days=dias)).strftime("%Y-%m-%d")
           aviso(f"Esta noche se abre el {fecha} (hoy + {dias} dias)")
 
-          # 1. El campo manual manda sobre todo lo demas.
+          # 1. Si el body del cronjob nombra a alguien, manda el body.
           crudo = []
-          manual = os.environ.get("MANUAL", "").strip()
-          if manual:
-              aviso("Lista MANUAL: la web no se consulta")
-              for trozo in manual.split(";"):
-                  if "=" not in trozo:
-                      continue
-                  alias, horas = trozo.split("=", 1)
-                  crudo.append((limpiar(alias), horas.strip()))
+          try:
+              entradas = json.loads(os.environ.get("ENTRADAS") or "{}")
+          except json.JSONDecodeError:
+              entradas = {}
+          for alias, horas in entradas.items():
+              if alias == "dias_vista":
+                  continue
+              horas = str(horas or "").strip()
+              if horas:
+                  crudo.append((limpiar(alias), horas))
+          if crudo:
+              aviso("El body del cronjob trae jugadores: la web no se consulta")
 
-          # 2. Si no, se le pregunta a la web de peticiones.
+          # 2. Si el body viene vacio, se le pregunta a la web de peticiones.
           else:
               url = os.environ.get("PETICIONES_URL", "").strip()
               token = os.environ.get("PETICIONES_TOKEN", "").strip()
