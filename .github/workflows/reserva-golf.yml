@@ -1,67 +1,156 @@
 name: Jolteon - Reserva golf Pineda
 
+# El body del cronjob lleva un campo por jugador, con sus horas:
+#
+#   {"ref":"main","inputs":{"javier_arbona":"09:20,09:40,10:00",
+#                           "carlos_lara":"10:00,10:20"}}
+#
+# Quien no aparezca en el body, no juega. Si solo pones javier_arbona,
+# sale solo el. Si no pones a nadie, no se reserva nada.
+#
+# EL NOMBRE DEL CAMPO LO DECIDE TODO:
+#
+#   campo:     javier_arbona
+#   secrets:   RCP_USER_JAVIER_ARBONA  y  RCP_PASS_JAVIER_ARBONA
+#   WhatsApp:  "Salidas Javier Arbona"
+#
+# PARA AÑADIR UN AMIGO NUEVO, dos cosas:
+#   1. sus dos secrets en GitHub, con ese patron exacto en mayusculas
+#   2. su campo aqui abajo, copiando uno de los bloques
+# Caben 25 campos.
+
 on:
   workflow_dispatch:
     inputs:
-      horas_1:
-        description: 'Horas cuenta javier'
-        required: false
-        default: '09:20,09:00'
-      horas_2:
-        description: 'Horas cuenta luis (vacio = no reserva)'
+      javier_arbona:
+        description: 'Horas de Javier Arbona. Vacio = no juega'
         required: false
         default: ''
-      horas_3:
-        description: 'Horas cuenta carlos (vacio = no reserva)'
+      carlos_lara:
+        description: 'Horas de Carlos Lara. Vacio = no juega'
+        required: false
+        default: ''
+      luis_pg:
+        description: 'Horas de Luis PG. Vacio = no juega'
+        required: false
+        default: ''
+      ignacio_garvey:
+        description: 'Horas de Ignacio Garvey. Vacio = no juega'
+        required: false
+        default: ''
+      alvaro_roman:
+        description: 'Horas de Alvaro Roman. Vacio = no juega'
         required: false
         default: ''
 
 jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    outputs:
+      matriz: ${{ steps.construir.outputs.matriz }}
+    steps:
+      - name: Decidir quien juega
+        id: construir
+        env:
+          ENTRADAS: ${{ toJSON(inputs) }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+
+          def bonito(alias):
+              """javier_arbona -> Javier Arbona ; luis_pg -> Luis PG"""
+              trozos = [t for t in alias.split("_") if t]
+              return " ".join(t.upper() if len(t) <= 2 else t.capitalize()
+                              for t in trozos)
+
+          try:
+              entradas = json.loads(os.environ.get("ENTRADAS") or "{}")
+          except json.JSONDecodeError:
+              entradas = {}
+
+          lista, vistos = [], set()
+          for alias, horas in entradas.items():
+              horas = str(horas or "").strip()
+              if not horas:
+                  continue
+
+              alias = re.sub(r"[^a-z0-9_]+", "_", str(alias).strip().lower())
+              alias = alias.strip("_")
+              if not alias:
+                  continue
+              if alias in vistos:
+                  print(f"!! '{alias}' esta repetido, lo salto")
+                  continue
+              vistos.add(alias)
+
+              lista.append({
+                  "clave": alias.replace("_", "-"),
+                  "jugador": bonito(alias),
+                  "user": "RCP_USER_" + alias.upper(),
+                  "pass": "RCP_PASS_" + alias.upper(),
+                  "horas": horas,
+              })
+
+          # Una matriz vacia rompe el workflow: dejamos un hueco que se salta solo.
+          if not lista:
+              print("!! el body no trae horas de nadie: no se reserva nada")
+              lista = [{"clave": "ninguna", "jugador": "", "user": "",
+                        "pass": "", "horas": ""}]
+
+          for c in lista:
+              if c["horas"]:
+                  print(f"-> {c['jugador']}: {c['horas']}   "
+                        f"(secrets {c['user']} / {c['pass']})")
+          print("matriz=" + json.dumps(lista))
+          PY
+
   reservar:
+    needs: preparar
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    name: reservar ${{ matrix.c.clave }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - cuenta: javier
-            user_secret: RCP_USER
-            pass_secret: RCP_PASS
-            horas_input: horas_1
-            jugador: Javier Arbona
-          - cuenta: luis
-            user_secret: RCP_USER_2
-            pass_secret: RCP_PASS_2
-            horas_input: horas_2
-            jugador: Luis PG
-          - cuenta: carlos
-            user_secret: RCP_USER_3
-            pass_secret: RCP_PASS_3
-            horas_input: horas_3
-            jugador: Carlos Lara
+        c: ${{ fromJSON(needs.preparar.outputs.matriz) }}
 
     steps:
       - uses: actions/checkout@v4
+        if: matrix.c.horas != ''
 
       - uses: actions/setup-python@v5
+        if: matrix.c.horas != ''
         with:
           python-version: '3.12'
 
       - name: Instalar dependencias
-        if: inputs[matrix.horas_input] != ''
+        if: matrix.c.horas != ''
         run: |
           pip install playwright python-dotenv
           playwright install --with-deps chromium
 
-      - name: Reservar
-        if: inputs[matrix.horas_input] != ''
+      - name: Comprobar que existen sus secrets
+        if: matrix.c.horas != ''
         env:
-          RCP_USER: ${{ secrets[matrix.user_secret] }}
-          RCP_PASS: ${{ secrets[matrix.pass_secret] }}
+          RCP_USER: ${{ secrets[matrix.c.user] }}
+          RCP_PASS: ${{ secrets[matrix.c.pass] }}
+        run: |
+          if [ -z "$RCP_USER" ] || [ -z "$RCP_PASS" ]; then
+            echo "No existen los secrets ${{ matrix.c.user }} y ${{ matrix.c.pass }}."
+            echo "Creálos en Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "Secrets encontrados."
+
+      - name: Reservar
+        if: matrix.c.horas != ''
+        env:
+          RCP_USER: ${{ secrets[matrix.c.user] }}
+          RCP_PASS: ${{ secrets[matrix.c.pass] }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
-          HORAS: ${{ inputs[matrix.horas_input] }}
-          JUGADOR: ${{ matrix.jugador }}
+          HORAS: ${{ matrix.c.horas }}
+          JUGADOR: ${{ matrix.c.jugador }}
           HORA_OBJETIVO: '22:00:01'
           SEG_PRECARGA: '4'
           SONDEO: 'true'
@@ -74,9 +163,9 @@ jobs:
         run: python reserva.py
 
       - name: Guardar la captura
-        if: always()
+        if: always() && matrix.c.horas != ''
         uses: actions/upload-artifact@v4
         with:
-          name: captura-${{ matrix.cuenta }}
+          name: captura-${{ matrix.c.clave }}
           path: '*.png'
           if-no-files-found: ignore
