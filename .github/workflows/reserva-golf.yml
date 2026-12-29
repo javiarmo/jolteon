@@ -1,48 +1,34 @@
 name: Jolteon - Reserva golf Pineda
 
-# El body del cronjob lleva un campo por jugador, con sus horas:
+# Quien juega sale de la web de peticiones (Apps Script). El cronjob solo
+# dispara, todas las noches a las 21:00, con el body vacio:
 #
-#   {"ref":"main","inputs":{"javier_arbona":"09:20,09:40,10:00",
-#                           "carlos_lara":"10:00,10:20"}}
+#   {"ref":"main"}
 #
-# Quien no aparezca en el body, no juega. Si solo pones javier_arbona,
-# sale solo el. Si no pones a nadie, no se reserva nada.
+# El workflow calcula que dia se abre esta noche (hoy + 7), se lo pregunta
+# a la web y monta la lista con quien lo haya pedido.
 #
-# LAS CREDENCIALES ESTAN TODAS EN UN SOLO SECRET, llamado RCP_CUENTAS:
+# Si la web no contesta, o si rellenas el campo "manual", manda lo manual:
 #
-#   {
-#     "javier_arbona": ["correo@ejemplo.com", "su clave"],
-#     "carlos_lara":   ["otro@ejemplo.com",   "su clave"]
-#   }
+#   {"ref":"main","inputs":{"manual":"javier_arbona=09:40,10:00 ; carlos_lara=10:20"}}
 #
-# PARA AÑADIR UN AMIGO NUEVO, dos cosas:
-#   1. una linea mas dentro del secret RCP_CUENTAS
-#   2. su campo aqui abajo, copiando uno de los bloques
-# El alias tiene que ser identico en los dos sitios. Caben 25 campos.
+# Secrets que usa:
+#   RCP_CUENTAS       {"alias": ["correo", "clave"], ...}
+#   PETICIONES_URL    la URL /exec de la aplicacion web
+#   PETICIONES_TOKEN  el token que genera la funcion preparar() de Apps Script
+#   WA_PHONE, WA_APIKEY
 
 on:
   workflow_dispatch:
     inputs:
-      javier_arbona:
-        description: 'Horas de Javier Arbona. Vacio = no juega'
+      manual:
+        description: 'Emergencia: alias=horas ; alias=horas. Si lo rellenas, manda sobre la web'
         required: false
         default: ''
-      carlos_lara:
-        description: 'Horas de Carlos Lara. Vacio = no juega'
+      dias_vista:
+        description: 'Cuantos dias por delante se abre esta noche. Normalmente 7'
         required: false
-        default: ''
-      luis_pg:
-        description: 'Horas de Luis PG. Vacio = no juega'
-        required: false
-        default: ''
-      ignacio_garvey:
-        description: 'Horas de Ignacio Garvey. Vacio = no juega'
-        required: false
-        default: ''
-      alvaro_roman:
-        description: 'Horas de Alvaro Roman. Vacio = no juega'
-        required: false
-        default: ''
+        default: '7'
 
 jobs:
   preparar:
@@ -53,10 +39,15 @@ jobs:
       - name: Decidir quien juega
         id: construir
         env:
-          ENTRADAS: ${{ toJSON(inputs) }}
+          MANUAL: ${{ inputs.manual }}
+          DIAS_VISTA: ${{ inputs.dias_vista }}
+          PETICIONES_URL: ${{ secrets.PETICIONES_URL }}
+          PETICIONES_TOKEN: ${{ secrets.PETICIONES_TOKEN }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, re, sys
+          import json, os, re, sys, urllib.parse, urllib.request
+          from datetime import datetime, timedelta
+          from zoneinfo import ZoneInfo
 
           def aviso(texto):
               """Al log del job. A stdout solo puede ir 'clave=valor',
@@ -69,23 +60,60 @@ jobs:
               return " ".join(t.upper() if len(t) <= 2 else t.capitalize()
                               for t in trozos)
 
-          try:
-              entradas = json.loads(os.environ.get("ENTRADAS") or "{}")
-          except json.JSONDecodeError:
-              entradas = {}
-
-          lista, vistos = [], set()
-          for alias, horas in entradas.items():
-              horas = str(horas or "").strip()
-              if not horas:
-                  continue
-
+          def limpiar(alias):
               alias = re.sub(r"[^a-z0-9_]+", "_", str(alias).strip().lower())
-              alias = alias.strip("_")
-              if not alias or alias in vistos:
+              return alias.strip("_")
+
+          # Que dia se abre esta noche.
+          try:
+              dias = int(os.environ.get("DIAS_VISTA") or "7")
+          except ValueError:
+              dias = 7
+          hoy = datetime.now(ZoneInfo("Europe/Madrid"))
+          fecha = (hoy + timedelta(days=dias)).strftime("%Y-%m-%d")
+          aviso(f"Esta noche se abre el {fecha} (hoy + {dias} dias)")
+
+          # 1. El campo manual manda sobre todo lo demas.
+          crudo = []
+          manual = os.environ.get("MANUAL", "").strip()
+          if manual:
+              aviso("Lista MANUAL: la web no se consulta")
+              for trozo in manual.split(";"):
+                  if "=" not in trozo:
+                      continue
+                  alias, horas = trozo.split("=", 1)
+                  crudo.append((limpiar(alias), horas.strip()))
+
+          # 2. Si no, se le pregunta a la web de peticiones.
+          else:
+              url = os.environ.get("PETICIONES_URL", "").strip()
+              token = os.environ.get("PETICIONES_TOKEN", "").strip()
+              if not url or not token:
+                  aviso("!! faltan los secrets PETICIONES_URL / PETICIONES_TOKEN")
+              else:
+                  consulta = url + ("&" if "?" in url else "?") + urllib.parse.urlencode(
+                      {"json": "1", "token": token, "fecha": fecha})
+                  try:
+                      peticion = urllib.request.Request(
+                          consulta, headers={"User-Agent": "Jolteon"})
+                      with urllib.request.urlopen(peticion, timeout=30) as r:
+                          respuesta = json.loads(r.read().decode("utf-8"))
+                  except Exception as e:
+                      aviso(f"!! no se pudo leer la web de peticiones: {e}")
+                      respuesta = {}
+
+                  if respuesta.get("error"):
+                      aviso(f"!! la web contesta: {respuesta['error']}")
+                  for j in respuesta.get("jugadores", []):
+                      crudo.append((limpiar(j.get("alias", "")),
+                                    str(j.get("horas", "")).strip()))
+
+          # 3. Se monta la matriz.
+          lista, vistos = [], set()
+          for alias, horas in crudo:
+              if not alias or not horas or alias in vistos:
                   continue
               vistos.add(alias)
-
               lista.append({
                   "alias": alias,
                   "clave": alias.replace("_", "-"),
@@ -95,7 +123,7 @@ jobs:
 
           # Una matriz vacia rompe el workflow: dejamos un hueco que se salta solo.
           if not lista:
-              aviso("!! el body no trae horas de nadie: no se reserva nada")
+              aviso("!! nadie ha pedido salida para esa fecha: no se reserva nada")
               lista = [{"alias": "", "clave": "ninguna",
                         "jugador": "", "horas": ""}]
 
